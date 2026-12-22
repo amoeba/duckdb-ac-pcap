@@ -1,0 +1,33 @@
+# name: test/sql/read_ac_messages.test
+# description: read_ac_messages returns one row per reassembled message
+# group: [ac_pcap]
+
+require ac_pcap
+
+query IIII
+SELECT problem, repeated, fragment_count > 1, count(*) FROM read_ac_messages('test/data/example.pcap') GROUP BY ALL ORDER BY ALL;
+----
+NULL	false	false	2067
+NULL	false	true	21
+
+# The largest message, in order of every column
+query IIIIIIIIIIIII
+SELECT * REPLACE (parse_filename(filename) AS filename, ts IS NOT NULL AS ts, md5(data) AS data)
+FROM read_ac_messages('test/data/example.pcap') ORDER BY size DESC LIMIT 1;
+----
+example.pcap	true	12345	9000	358	50332006	4	3	63409	1508	95bd81b52899916ab4ea102db708b149	false	NULL
+
+# The opcode is the start of the data
+query I
+SELECT count(*) FROM read_ac_messages('test/data/example.pcap')
+WHERE octet_length(data) != size
+   OR hex(data[1:4]) != printf('%02X%02X0000', opcode & 255, opcode >> 8);
+----
+0
+
+# Every fragment ends up in a message
+query I
+SELECT sum(fragment_count) = (SELECT count(*) FROM read_ac_fragments('test/data/example.pcap'))
+FROM read_ac_messages('test/data/example.pcap');
+----
+true

@@ -1,0 +1,26 @@
+# name: test/sql/read_ac_pcaps.test
+# description: read_ac_pcaps returns one row per file
+# group: [ac_pcap]
+
+require ac_pcap
+
+query IIIIIIII
+SELECT * REPLACE (parse_filename(filename) AS filename) FROM read_ac_pcaps('test/data/*.pcap');
+----
+example.pcap	200157	2025-11-18 18:24:01.452755	2025-11-18 18:24:51.272197	632	2111	2088	NULL
+
+query II
+SELECT size, parse_filename(filename) FROM read_ac_pcaps('test/data/*.pcap');
+----
+200157	example.pcap
+
+# Other files don't stop the query
+query III
+SELECT size > 0, packet_count, problem FROM read_ac_pcaps('Cargo.toml');
+----
+true	NULL	not a pcap file
+
+statement error
+FROM read_ac_pcaps('test/data/missing.pcap');
+----
+No files found that match the pattern

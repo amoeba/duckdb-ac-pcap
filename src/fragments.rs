@@ -1,8 +1,8 @@
-//! Walks the fragment headers in a captured packet without reassembling messages.
+//! Walks the fragments in a captured packet. See `messages` for reassembly.
 //!
 //! `asheron_rs::network::FragmentAssembler` isn't used here because it drops the
 //! fragment group and keeps state in a process-wide map keyed by sequence, which
-//! would mix up files being read in parallel.
+//! would mix up files being read in parallel, and messages from different servers.
 
 use std::io::Cursor;
 
@@ -102,9 +102,9 @@ fn optional_headers_size(flags: Flags, body: &[u8]) -> Option<usize> {
     Some(at)
 }
 
-/// Appends a row for each fragment in `frame`, plus one for any part of the packet
-/// that should have held fragments but couldn't be read.
-pub fn read_fragments(ts_micros: i64, frame: &[u8], out: &mut Vec<FragmentRow>) {
+/// Calls `out` with each fragment in `frame` and its data, plus once for any part of
+/// the packet that should have held fragments but couldn't be read.
+pub fn read_fragments(ts_micros: i64, frame: &[u8], mut out: impl FnMut(FragmentRow, &[u8])) {
     let Some((src_port, dst_port, payload)) = udp_payload(frame) else {
         return;
     };
@@ -114,33 +114,34 @@ pub fn read_fragments(ts_micros: i64, frame: &[u8], out: &mut Vec<FragmentRow>) 
     if !header.flags.contains(Flags::BLOB_FRAGMENTS) {
         return;
     }
-    let mut push = |fragment, problem| {
-        out.push(FragmentRow {
+    let mut push = |fragment, problem, data: &[u8]| {
+        let row = FragmentRow {
             ts_micros,
             src_port,
             dst_port,
             fragment,
             problem,
-        })
+        };
+        out(row, data)
     };
 
     if header.flags.contains(Flags::LOGIN_REQUEST) {
         // Has variable-length strings, so the start of the fragments is unknown
-        return push(None, Some("login request with fragments"));
+        return push(None, Some("login request with fragments"), &[]);
     }
     let start = PacketHeader::BASE_SIZE;
     let Some(body) = payload.get(start..start + header.size as usize) else {
-        return push(None, Some("packet size exceeds captured data"));
+        return push(None, Some("packet size exceeds captured data"), &[]);
     };
     let Some(mut rest) =
         optional_headers_size(header.flags, body).and_then(|size| body.get(size..))
     else {
-        return push(None, Some("optional headers exceed packet"));
+        return push(None, Some("optional headers exceed packet"), &[]);
     };
 
     while !rest.is_empty() {
         if rest.len() < FRAGMENT_HEADER_SIZE {
-            return push(None, Some("fragment header exceeds packet"));
+            return push(None, Some("fragment header exceeds packet"), &[]);
         }
         let field16 = |at| u16_at(rest, at).unwrap();
         let field32 = |at| u32_at(rest, at).unwrap();
@@ -155,6 +156,8 @@ pub fn read_fragments(ts_micros: i64, frame: &[u8], out: &mut Vec<FragmentRow>) 
         } else {
             None
         };
+        // Empty if the size is wrong
+        let data = rest.get(FRAGMENT_HEADER_SIZE..end).unwrap_or_default();
         push(
             Some(Fragment {
                 sequence: field32(0),
@@ -163,14 +166,10 @@ pub fn read_fragments(ts_micros: i64, frame: &[u8], out: &mut Vec<FragmentRow>) 
                 size,
                 index,
                 group: field16(14),
-                opcode: (index == 0)
-                    .then(|| {
-                        rest.get(..end)
-                            .and_then(|f| u32_at(f, FRAGMENT_HEADER_SIZE))
-                    })
-                    .flatten(),
+                opcode: (index == 0).then(|| u32_at(data, 0)).flatten(),
             }),
             problem,
+            data,
         );
         if end < FRAGMENT_HEADER_SIZE || end > rest.len() {
             return; // The next fragment can't be located
@@ -225,7 +224,7 @@ mod tests {
         let flags = Flags::BLOB_FRAGMENTS | Flags::REJECT_RETRANSMIT | Flags::ACK_SEQUENCE;
 
         let mut rows = Vec::new();
-        read_fragments(0, &frame(flags, &body), &mut rows);
+        read_fragments(0, &frame(flags, &body), |row, _| rows.push(row));
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|r| r.problem.is_none()));
         assert_eq!((rows[0].src_port, rows[0].dst_port), (12345, 9000));
@@ -236,7 +235,9 @@ mod tests {
 
     fn only_row(body: &[u8]) -> FragmentRow {
         let mut rows = Vec::new();
-        read_fragments(0, &frame(Flags::BLOB_FRAGMENTS, body), &mut rows);
+        read_fragments(0, &frame(Flags::BLOB_FRAGMENTS, body), |row, _| {
+            rows.push(row)
+        });
         assert_eq!(rows.len(), 1);
         rows.remove(0)
     }
