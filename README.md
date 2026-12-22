@@ -30,9 +30,68 @@ Load it in each session:
 LOAD ac_pcap;
 ```
 
-## `read_ac_fragments(path)`
+## Functions
 
-Returns one row per network fragment in the `.pcap` files matching a path or glob. Messages split across fragments aren't reassembled, and `.pcapng` files aren't supported.
+| Function | One row per |
+|---|---|
+| [`read_ac_pcaps(path)`](#read_ac_pcaps) | `.pcap` file |
+| [`read_ac_messages(path)`](#read_ac_messages) | Message, reassembled from its fragments |
+| [`read_ac_fragments(path)`](#read_ac_fragments) | Network fragment |
+
+`path` is a file or a glob, such as `'~/pcaps/**/*.pcap'`. `.pcapng` files aren't supported.
+
+Nothing is filtered out for being unknown or malformed. Instead, `problem` says what's wrong with a row, or is null if it's well-formed. Captures can include other programs' traffic, which usually shows up this way, so most queries should have `WHERE problem IS NULL`.
+
+### `read_ac_pcaps`
+
+| Column | Type | |
+|---|---|---|
+| `filename` | `VARCHAR` | |
+| `size` | `UBIGINT` | In bytes |
+| `first_ts`, `last_ts` | `TIMESTAMP` | Earliest and latest packet times, in UTC |
+| `packet_count` | `UBIGINT` | Including packets that aren't from Asheron's Call |
+| `fragment_count` | `UBIGINT` | Well-formed fragments |
+| `message_count` | `UBIGINT` | Complete messages, including repeated ones |
+| `problem` | `VARCHAR` | `not a pcap file` or `last packet is cut off` |
+
+```sql
+-- Longest captures
+SELECT filename, last_ts - first_ts AS duration, message_count
+FROM read_ac_pcaps('*.pcap')
+ORDER BY duration DESC;
+```
+
+### `read_ac_messages`
+
+| Column | Type | |
+|---|---|---|
+| `filename` | `VARCHAR` | |
+| `ts` | `TIMESTAMP` | When the last of its fragments was captured, in UTC |
+| `src_port`, `dst_port` | `USMALLINT` | |
+| `sequence`, `id` | `UINTEGER` | |
+| `fragment_count` | `USMALLINT` | Number of fragments it was split into |
+| `fragment_group` | `USMALLINT` | |
+| `opcode` | `UINTEGER` | First four bytes of the message |
+| `size` | `UINTEGER` | Of `data`, in bytes |
+| `data` | `BLOB` | The whole message, including the opcode. Null if it's incomplete |
+| `repeated` | `BOOLEAN` | Whether the same message was already completed earlier in the file |
+| `problem` | `VARCHAR` | `missing fragments`, or the problem with a malformed fragment |
+
+Messages are matched by ports, sequence and id. Repeats are either retransmissions or messages the server sent again later, so use `NOT repeated` to count each one once.
+
+```sql
+-- Which messages each group is used for
+SELECT fragment_group, printf('0x%04X', opcode) AS opcode, count(*) AS n, avg(size) AS avg_size
+FROM read_ac_messages('*.pcap')
+WHERE problem IS NULL AND NOT repeated
+GROUP BY ALL
+ORDER BY fragment_group, n DESC;
+
+-- Bytes of one kind of message
+SELECT ts, hex(data) FROM read_ac_messages('*.pcap') WHERE opcode = '0xF7C2'::UINTEGER;
+```
+
+### `read_ac_fragments`
 
 | Column | Type | |
 |---|---|---|
@@ -45,19 +104,7 @@ Returns one row per network fragment in the `.pcap` files matching a path or glo
 | `fragment_size` | `USMALLINT` | In bytes, including the 16-byte fragment header |
 | `fragment_group` | `USMALLINT` | |
 | `opcode` | `UINTEGER` | First four bytes of the message. Null except in its first fragment |
-| `problem` | `VARCHAR` | What's wrong with the fragment, or null if it's well-formed |
-
-Values are reported as they appear in the packet and are never filtered out for being unknown. If a packet should contain fragments but they can't be read, there's a row with its `problem` and null fragment columns. Captures can include other programs' traffic, which usually shows up this way.
-
-For example, to see which messages each group is used for:
-
-```sql
-SELECT fragment_group, printf('0x%04X', opcode) AS opcode, count(*) AS n
-FROM read_ac_fragments('*.pcap')
-WHERE problem IS NULL AND opcode IS NOT NULL
-GROUP BY ALL
-ORDER BY fragment_group, n DESC;
-```
+| `problem` | `VARCHAR` | What's wrong with the fragment. If it couldn't be read at all, its other columns are null |
 
 ## Development
 

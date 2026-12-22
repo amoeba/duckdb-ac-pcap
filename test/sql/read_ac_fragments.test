@@ -48,4 +48,4 @@ Invalid pcap magic number
 statement error
 FROM read_ac_fragments(NULL);
 ----
-the path must not be NULL
+The path must not be NULL
