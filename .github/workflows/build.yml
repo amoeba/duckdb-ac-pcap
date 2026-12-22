@@ -1,0 +1,71 @@
+# Builds and tests the extension for each platform. For version tags, also
+# publishes the builds as a GitHub release.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Rust checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt -- --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  build:
+    name: Extension
+    uses: duckdb/extension-ci-tools/.github/workflows/_extension_distribution.yml@v2.0-cyanoptera
+    with:
+      duckdb_version: v2.0.1
+      ci_tools_version: v2.0-cyanoptera
+      extension_name: ac_pcap
+      extra_toolchains: rust;python3
+      exclude_archs: windows_amd64_mingw;wasm_mvp;wasm_eh;wasm_threads
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [checks, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          # <extension>-<DuckDB version>-extension-<platform>
+          pattern: ac_pcap-*-extension-*
+          path: artifacts
+      - name: Name files by DuckDB version and platform
+        run: |
+          mkdir release
+          for dir in artifacts/*/; do
+            name=$(basename "$dir")
+            name=${name#ac_pcap-}
+            file=$(find "$dir" -name ac_pcap.duckdb_extension)
+            # DuckDB takes the extension's name from the part before the first dot
+            cp "$file" "release/ac_pcap.${name/-extension-/.}.duckdb_extension"
+          done
+          ls -l release
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" release/*
+          --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

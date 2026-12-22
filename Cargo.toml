@@ -1,0 +1,22 @@
+[package]
+name = "ac_pcap"
+version = "0.1.0"
+edition = "2024"
+description = "DuckDB extension for querying Asheron's Call packet captures"
+repository = "https://github.com/amoeba/duckdb-ac-pcap"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+asheron-rs = "0.2.0"
+# Encodes the DuckDB version it's for. Keep in step with Makefile, src/lib.rs
+# and .github/workflows/build.yml.
+duckdb-neo = { version = "=0.20001.0", features = ["build-extension"] }
+glob = "0.3"
+
+[profile.release]
+lto = true
+strip = true

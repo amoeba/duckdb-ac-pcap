@@ -1,0 +1,51 @@
+# name: test/sql/read_ac_fragments.test
+# description: read_ac_fragments returns one row per fragment
+# group: [ac_pcap]
+
+require ac_pcap
+
+query III
+SELECT fragment_group, problem, count(*) FROM read_ac_fragments('test/data/example.pcap') GROUP BY ALL ORDER BY ALL;
+----
+3	NULL	106
+9	NULL	1324
+10	NULL	681
+
+# No columns needed
+query I
+SELECT count(*) FROM read_ac_fragments('test/data/*.pcap');
+----
+2111
+
+# Every column, in order
+query IIIIIIIIIIII
+SELECT * REPLACE (parse_filename(filename) AS filename) FROM read_ac_fragments('test/data/example.pcap') LIMIT 1;
+----
+example.pcap	2025-11-18 18:24:01.452755	12345	9000	287	50331935	1	0	32	3	63409	NULL
+
+# Projected out of order
+query II
+SELECT DISTINCT fragment_group, parse_filename(filename) FROM read_ac_fragments('test/data/example.pcap') WHERE fragment_group = 3;
+----
+3	example.pcap
+
+# opcode is only set on a message's first fragment
+query I
+SELECT count(*) FROM read_ac_fragments('test/data/example.pcap') WHERE (fragment_index = 0) != (opcode IS NOT NULL);
+----
+0
+
+statement error
+FROM read_ac_fragments('test/data/missing.pcap');
+----
+No files found that match the pattern
+
+statement error
+FROM read_ac_fragments('Cargo.toml');
+----
+Invalid pcap magic number
+
+statement error
+FROM read_ac_fragments(NULL);
+----
+the path must not be NULL
