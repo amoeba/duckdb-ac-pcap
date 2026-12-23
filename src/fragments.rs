@@ -1,8 +1,7 @@
 //! Walks the fragments in a captured packet. See `messages` for reassembly.
 //!
-//! `asheron_rs::network::FragmentAssembler` isn't used here because it drops the
-//! fragment group and keeps state in a process-wide map keyed by sequence, which
-//! would mix up files being read in parallel, and messages from different servers.
+//! `asheron_rs::network::FragmentAssembler` isn't used here because it only returns
+//! complete messages, without their fragment group or anything that was malformed.
 
 use std::io::Cursor;
 

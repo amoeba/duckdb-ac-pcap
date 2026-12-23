@@ -11,7 +11,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-asheron-rs = "0.2.0"
+asheron-rs = "0.3.0"
 # Encodes the DuckDB version it's for. Keep in step with Makefile, src/lib.rs
 # and .github/workflows/build.yml.
 duckdb-neo = { version = "=0.20001.0", features = ["build-extension"] }
