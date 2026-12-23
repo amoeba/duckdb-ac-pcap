@@ -31,3 +31,18 @@ SELECT sum(fragment_count) = (SELECT count(*) FROM read_ac_fragments('test/data/
 FROM read_ac_messages('test/data/example.pcap');
 ----
 true
+
+# Compressed files have the same rows
+query II
+SELECT parse_filename(filename), count(*) FROM read_ac_messages('test/data/compressed/*') GROUP BY ALL ORDER BY ALL;
+----
+example.pcap.gz	2088
+example.pcap.zst	2088
+
+query I
+SELECT count(*) FROM (
+    SELECT DISTINCT * EXCLUDE (filename) FROM read_ac_messages('test/data/compressed/*')
+    EXCEPT SELECT * EXCLUDE (filename) FROM read_ac_messages('test/data/example.pcap')
+);
+----
+0

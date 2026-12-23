@@ -34,11 +34,11 @@ LOAD ac_pcap;
 
 | Function | One row per |
 |---|---|
-| [`read_ac_pcaps(path)`](#read_ac_pcaps) | `.pcap` file |
+| [`read_ac_pcaps(path)`](#read_ac_pcaps) | Capture file |
 | [`read_ac_messages(path)`](#read_ac_messages) | Message, reassembled from its fragments |
 | [`read_ac_fragments(path)`](#read_ac_fragments) | Network fragment |
 
-`path` is a file or a glob, such as `'~/pcaps/**/*.pcap'`. `.pcapng` files aren't supported.
+`path` is a file or a glob, such as `'~/pcaps/**/*.pcap'`. Files can be compressed with gzip or zstd, as in `'~/pcaps/**/*.pcap.zst'`. `.pcapng` files aren't supported.
 
 Nothing is filtered out for being unknown or malformed. Instead, `problem` says what's wrong with a row, or is null if it's well-formed. Captures can include other programs' traffic, which usually shows up this way, so most queries should have `WHERE problem IS NULL`.
 
@@ -47,7 +47,7 @@ Nothing is filtered out for being unknown or malformed. Instead, `problem` says 
 | Column | Type | |
 |---|---|---|
 | `filename` | `VARCHAR` | |
-| `size` | `UBIGINT` | In bytes |
+| `size` | `UBIGINT` | On disk, in bytes. For a compressed file, this is its compressed size |
 | `first_ts`, `last_ts` | `TIMESTAMP` | Earliest and latest packet times, in UTC |
 | `packet_count` | `UBIGINT` | Including packets that aren't from Asheron's Call |
 | `fragment_count` | `UBIGINT` | Well-formed fragments |

@@ -14,6 +14,13 @@ SELECT size, parse_filename(filename) FROM read_ac_pcaps('test/data/*.pcap');
 ----
 200157	example.pcap
 
+# Compressed files have the same contents
+query IIIIIII
+SELECT parse_filename(filename), first_ts, last_ts, packet_count, fragment_count, message_count, problem FROM read_ac_pcaps('test/data/compressed/*') ORDER BY ALL;
+----
+example.pcap.gz	2025-11-18 18:24:01.452755	2025-11-18 18:24:51.272197	632	2111	2088	NULL
+example.pcap.zst	2025-11-18 18:24:01.452755	2025-11-18 18:24:51.272197	632	2111	2088	NULL
+
 # Other files don't stop the query
 query III
 SELECT size > 0, packet_count, problem FROM read_ac_pcaps('Cargo.toml');
