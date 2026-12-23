@@ -1,7 +1,8 @@
 //! Reads packets from a pcap file.
 //!
-//! Unlike `asheron_rs::network::pcap`, this handles a second file header partway
-//! through, as in some captures that look like two files joined together.
+//! Unlike `asheron_rs::network::pcap`, this reports files that end partway through a
+//! packet header. Both handle a second file header partway through, as in some
+//! captures that look like two files joined together.
 
 use std::io::{self, ErrorKind, Read};
 
