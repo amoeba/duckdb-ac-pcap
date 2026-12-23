@@ -1,5 +1,6 @@
 //! DuckDB extension for querying Asheron's Call packet captures.
 
+mod compression;
 mod fragments;
 mod messages;
 mod pcap;

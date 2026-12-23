@@ -1,7 +1,6 @@
 //! The columns of each table function, and how to read them from a capture.
 
-use std::fs::File;
-use std::io::{BufReader, ErrorKind};
+use std::io::ErrorKind;
 use std::path::Path;
 
 use duckdb_neo::{
@@ -13,6 +12,7 @@ use duckdb_neo::{
     types::{BlobValue, TimestampValue},
 };
 
+use crate::compression::{self, Input};
 use crate::fragments::{Fragment, FragmentRow, read_fragments};
 use crate::messages::{Assembler, MessageRow};
 use crate::pcap::{Packet, PcapReader};
@@ -21,14 +21,14 @@ use crate::scan::{FileReader, write_refs, write_values};
 /// The packets of a file, with its name in any errors
 struct Packets {
     name: String,
-    reader: PcapReader<BufReader<File>>,
+    reader: PcapReader<Input>,
 }
 
 impl Packets {
     fn open(path: &Path) -> Result<Self> {
         let name = path.to_string_lossy().into_owned();
-        let reader = File::open(path)
-            .and_then(|file| PcapReader::new(BufReader::new(file)))
+        let reader = compression::open(path)
+            .and_then(PcapReader::new)
             .map_err(|e| Error::api_error(format!("{name}: {e}")))?;
         Ok(Self { name, reader })
     }
@@ -233,7 +233,7 @@ impl FileReader for Pcaps {
         if columns.iter().all(|&column| column < 2) {
             return Ok(Self(Some(row)));
         }
-        let mut reader = match File::open(path).and_then(|f| PcapReader::new(BufReader::new(f))) {
+        let mut reader = match compression::open(path).and_then(PcapReader::new) {
             Ok(reader) => reader,
             Err(e) if matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::UnexpectedEof) => {
                 row.problem = Some("not a pcap file");

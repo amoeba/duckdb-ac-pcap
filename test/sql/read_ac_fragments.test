@@ -49,3 +49,18 @@ statement error
 FROM read_ac_fragments(NULL);
 ----
 The path must not be NULL
+
+# Compressed files have the same rows
+query II
+SELECT parse_filename(filename), count(*) FROM read_ac_fragments('test/data/compressed/*') GROUP BY ALL ORDER BY ALL;
+----
+example.pcap.gz	2111
+example.pcap.zst	2111
+
+query I
+SELECT count(*) FROM (
+    SELECT DISTINCT * EXCLUDE (filename) FROM read_ac_fragments('test/data/compressed/*')
+    EXCEPT SELECT * EXCLUDE (filename) FROM read_ac_fragments('test/data/example.pcap')
+);
+----
+0

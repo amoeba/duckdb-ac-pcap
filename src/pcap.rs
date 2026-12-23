@@ -67,7 +67,11 @@ impl<R: Read> PcapReader<R> {
         let field = |at| u32_at(&header, at, self.big_endian);
         let len = field(8) as u64;
         self.data.clear();
-        if (&mut self.reader).take(len).read_to_end(&mut self.data)? as u64 != len {
+        let read = match (&mut self.reader).take(len).read_to_end(&mut self.data) {
+            Err(e) if e.kind() == ErrorKind::UnexpectedEof => 0,
+            read => read? as u64,
+        };
+        if read < len {
             self.truncated = true;
             return Ok(None);
         }
@@ -78,6 +82,9 @@ impl<R: Read> PcapReader<R> {
     }
 
     /// Reads until `buf` is full or the file ends, returning the number of bytes read.
+    ///
+    /// Decompressing a file that was cut off fails with `UnexpectedEof`, even if that's
+    /// between packets, so it sets `truncated` here.
     fn fill(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let mut n = 0;
         while n < buf.len() {
@@ -85,6 +92,10 @@ impl<R: Read> PcapReader<R> {
                 Ok(0) => break,
                 Ok(read) => n += read,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == ErrorKind::UnexpectedEof => {
+                    self.truncated = true;
+                    break;
+                }
                 Err(e) => return Err(e),
             }
         }
